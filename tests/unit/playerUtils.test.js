@@ -1,3 +1,6 @@
+// Player snapshot tests must never enqueue writes to the live world save.
+jest.mock('../../utils/persistence', () => ({ enqueueSave: jest.fn().mockResolvedValue(true) }));
+
 const {
   normalizePos,
   cloneHolding,

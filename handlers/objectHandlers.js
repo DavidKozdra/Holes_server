@@ -35,12 +35,14 @@ function register(socket, ctx) {
         if (data.z == chunk.objects[i].z && data.brainID == chunk.objects[i].brainID) {
           io.emit('DELETE_OBJ', data);
           chunk.objects.splice(i, 1);
-          // Remove the matching brain entry so it doesn't grow unbounded
-          const brains = getServerMap().brains;
-          for (let b = brains.length - 1; b >= 0; b--) {
-            if (brains[b].id == data.brainID) { brains.splice(b, 1); break; }
+          // Chunk migration removes the old body, while its brain remains alive.
+          if (!data.migration) {
+            const brains = getServerMap().brains;
+            for (let b = brains.length - 1; b >= 0; b--) {
+              if (brains[b].id == data.brainID) { brains.splice(b, 1); break; }
+            }
+            spawnItemBag(chunk, data, io, () => mergeAllChunkBags(getServerMap(), io, BAG_MERGE_BUDGET));
           }
-          spawnItemBag(chunk, data, io, () => mergeAllChunkBags(getServerMap(), io, BAG_MERGE_BUDGET));
         }
       } else {
         if (
@@ -77,9 +79,17 @@ function register(socket, ctx) {
         }
       } else if (data.brainID != undefined) {
         if (data.z == chunk.objects[i].z && data.brainID == chunk.objects[i].brainID) {
-          chunk.objects[i][data.update_name] = data.update_value;
-          chunk.objects[i].pos.x = data.pos.x;
-          chunk.objects[i].pos.y = data.pos.y;
+          const obj = chunk.objects[i];
+          if (data.update_name === 'pos') {
+            const pos = data.update_value;
+            if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return;
+            obj.pos.x = pos.x;
+            obj.pos.y = pos.y;
+            if (Number.isFinite(data.rot)) obj.rot = data.rot;
+          } else {
+            obj[data.update_name] = data.update_value;
+          }
+          socket.broadcast.emit('UPDATE_OBJ', data);
         }
       } else {
         if (

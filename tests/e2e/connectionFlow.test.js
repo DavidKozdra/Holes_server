@@ -5,6 +5,9 @@
  * including name validation, bad-word filtering, password protection,
  * max-player enforcement, and snapshot persistence on disconnect.
  */
+// Exercise snapshot contents without persisting fixtures into live game data.
+jest.mock('../../utils/persistence', () => ({ enqueueSave: jest.fn().mockResolvedValue(true) }));
+
 const { setSavedPlayers, getSavedPlayers } = require('../../utils/playerUtils');
 const connectionHandlers = require('../../handlers/connectionHandlers');
 
