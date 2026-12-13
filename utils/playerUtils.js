@@ -2,7 +2,7 @@ const { enqueueSave } = require('./persistence');
 const { BASE_STATS, PLAYER_SAVE_DEBOUNCE_MS } = require('./gameConfig');
 const { getGlobals } = require('../globals');
 
-const pendingPlayerSaveTimers = new Map();
+let pendingPlayerSaveTimer = null;
 
 // Persisted player snapshots keyed by name
 let savedPlayersByName = {};
@@ -12,6 +12,8 @@ function getSavedPlayers() {
 }
 
 function setSavedPlayers(obj) {
+  if (pendingPlayerSaveTimer) clearTimeout(pendingPlayerSaveTimer);
+  pendingPlayerSaveTimer = null;
   savedPlayersByName = obj;
 }
 
@@ -93,13 +95,13 @@ function queueWorldSave(reason = 'unspecified') {
 
 function schedulePlayerSnapshotPersist(playerName) {
   if (!playerName) return;
-  const existing = pendingPlayerSaveTimers.get(playerName);
-  if (existing) clearTimeout(existing);
-  const timer = setTimeout(() => {
-    pendingPlayerSaveTimers.delete(playerName);
+  // All player snapshots share one world file. Coalesce across players, with a
+  // bounded delay even when inventory updates continue arriving.
+  if (pendingPlayerSaveTimer) return;
+  pendingPlayerSaveTimer = setTimeout(() => {
+    pendingPlayerSaveTimer = null;
     queueWorldSave('player-snapshot');
   }, PLAYER_SAVE_DEBOUNCE_MS);
-  pendingPlayerSaveTimers.set(playerName, timer);
 }
 
 // Save a player's current state into the savedPlayersByName cache and disk

@@ -70,20 +70,17 @@ function emitToAll(event, data, excludeSocketId) {
 /** Broadcast to rooms around chunk coords — used for spatial events. */
 function emitToNearbyRooms(cx, cy, event, data, excludeSocketId) {
   const rooms = getNeighborRooms(cx, cy);
-  if (excludeSocketId) {
-    const sock = io.sockets.sockets.get(excludeSocketId);
-    for (let i = 0; i < rooms.length; i++) {
-      if (sock) {
-        broadcastToRoomFrom(sock, rooms[i], event, data);
-      } else {
-        emitToRoom(rooms[i], event, data);
-      }
-    }
-  } else {
-    for (let i = 0; i < rooms.length; i++) {
-      emitToRoom(rooms[i], event, data);
+  // A socket subscribes to several overlapping rooms. Select the union before
+  // sending, and choose transport once per recipient (with TCP fallback).
+  const recipients = new Set();
+  for (const roomName of rooms) {
+    const members = io.sockets.adapter.rooms.get(roomName);
+    if (!members) continue;
+    for (const id of members) {
+      if (id !== excludeSocketId) recipients.add(id);
     }
   }
+  for (const id of recipients) emitToPlayer(id, event, data);
 }
 
 /**
