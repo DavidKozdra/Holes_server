@@ -9,6 +9,7 @@
     "test:e2e": "jest tests/e2e --verbose",
     "start": "node server.js",
     "dev": " nodemon server.js",
+    "reset-world": "node scripts/resetWorld.js",
     "prod": "pm2 start ecosystem.config.js --env production",
     "format": "prettier --write \"**/*.{js,jsx,ts,json,css,md}\"",
     "prepare": "husky install"

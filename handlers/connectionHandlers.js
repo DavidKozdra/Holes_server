@@ -282,6 +282,12 @@ function register(socket, ctx) {
       isDead: oldPlayer?.isDead ?? false,
     };
 
+    // Saved snapshots (or the client) may carry a statBlock without stats; rebuild them
+    if (sanitized.statBlock) {
+      sanitized.statBlock = { ...sanitized.statBlock };
+      sanitized.statBlock.stats = ensureCompleteStats(sanitized.statBlock.stats || {}, sanitized.race, sanitized.statBlock.level);
+    }
+
     players[incoming.id] = sanitized;
 
     if (kills_deaths[data.oldID] != undefined) {

@@ -122,7 +122,13 @@ function register(socket, ctx) {
       };
     }
     if (isValidPos(data.pos)) players[socket.id].pos = data.pos;
-    if (data.statBlock) players[socket.id].statBlock = data.statBlock;
+    // Merge progression fields only — replacing the whole statBlock would drop stats
+    const sb = players[socket.id].statBlock;
+    if (data.statBlock && sb) {
+      if (typeof data.statBlock.level === 'number') sb.level = data.statBlock.level;
+      if (typeof data.statBlock.xp === 'number') sb.xp = data.statBlock.xp;
+      if (typeof data.statBlock.xpNeeded === 'number') sb.xpNeeded = data.statBlock.xpNeeded;
+    }
     savePlayerSnapshot(players[socket.id]);
     console.log(`[Sync] Updated inventory for "${players[socket.id].name}" - ${Object.keys(data.invBlock?.items || {}).length} items`);
   });
