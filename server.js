@@ -31,6 +31,7 @@ const { mergeAllChunkBags } = require('./utils/itemBags');
 
 // ── Handlers ──
 const connectionHandlers = require('./handlers/connectionHandlers');
+const { pruneDisconnectedPlayers } = require('./utils/playerSessions');
 const playerStateHandlers = require('./handlers/playerStateHandlers');
 const teamHandlers = require('./handlers/teamHandlers');
 const terrainHandlers = require('./handlers/terrainHandlers');
@@ -175,6 +176,7 @@ function makeCtx() {
 
 // ── Periodic PLAYERS_SYNC ──
 setInterval(() => {
+  pruneDisconnectedPlayers(io, players);
   const ids = Object.keys(players);
   if (ids.length === 0) return;
   broadcast.emitToAll('PLAYERS_SYNC', { players: snapshotPlayersForBroadcast(players) });

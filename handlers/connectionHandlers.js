@@ -5,6 +5,7 @@ const { sanitizePlayerForClient, ensureCompleteStats, snapshotPlayersForBroadcas
 const { PERMA_DEATH_ENABLED, BASE_STATS } = require('../utils/gameConfig');
 const { logger } = require('../utils/logger');
 const udp = require('../utils/udpTransport');
+const { pruneDisconnectedPlayers } = require('../utils/playerSessions');
 
 let kills_deaths = {};
 const KILLS_DEATHS_MAX_ENTRIES = 500;
@@ -55,6 +56,7 @@ function register(socket, ctx) {
   });
 
   // Enforce max players
+  pruneDisconnectedPlayers(io, players);
   const currentPlayers = Object.keys(players).length;
   if (currentPlayers >= MAX_PLAYERS) {
     io.to(socket.id).emit('SERVER_FULL', {
@@ -68,8 +70,8 @@ function register(socket, ctx) {
 
   console.log('New connection: ' + socket.id);
   try { logger.info('Client connected', { id: socket.id }); } catch {}
-  io.to(socket.id).emit('OLD_DATA', { players: snapshotPlayersForBroadcast(players) });
   io.to(socket.id).emit('YOUR_ID', { id: socket.id });
+  io.to(socket.id).emit('OLD_DATA', { players: snapshotPlayersForBroadcast(players) });
 
   if (udpReady) {
     io.to(socket.id).emit('UDP_TOKEN', { token: udp.generateUdpToken(socket.id) });
@@ -94,6 +96,7 @@ function register(socket, ctx) {
   // ── new_player ──
   socket.on('new_player', (data = {}, ack) => {
     const reply = (payload) => { if (typeof ack === 'function') ack(payload); };
+    pruneDisconnectedPlayers(io, players);
     const nowPlayers = Object.keys(players).length;
     if (nowPlayers >= MAX_PLAYERS) {
       io.to(socket.id).emit('SERVER_FULL', {
@@ -182,6 +185,7 @@ function register(socket, ctx) {
     }
 
     data.passwordHash = passwordHashToPersist || null;
+    data.id = socket.id;
     if (!Number.isFinite(data.maxDirtInv)) data.maxDirtInv = 600;
     players[data.id] = data;
 
@@ -201,7 +205,7 @@ function register(socket, ctx) {
       x: 0, y: 0, user: 'SERVER',
     });
 
-    reply({ ok: true, isReturning, hasPassword: !!passwordHashToPersist,
+    reply({ ok: true, id: socket.id, isReturning, hasPassword: !!passwordHashToPersist,
       playerSnapshot: playerLoadSnapshot(data) });
   });
 
@@ -249,7 +253,7 @@ function register(socket, ctx) {
   // ── player_reconnected ──
   socket.on('player_reconnected', (data) => {
     if (!data || !data.player) return;
-    const incoming = data.player;
+    const incoming = { ...data.player, id: socket.id };
     if (!isValidPos(incoming.pos)) {
       incoming.pos = players[incoming.id]?.pos || { x: 0, y: 0 };
     }

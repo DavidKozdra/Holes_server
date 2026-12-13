@@ -18,20 +18,13 @@ function mapPlayers(source) {
 }
 
 exports.getPlayerInfo = (req, res) => {
-  const { players, playerSnapshotCache } = globals;
+  const { players } = globals;
 
   if (!players) {
     return res.status(500).json({ error: 'Player data not available.' });
   }
 
-  let playerList = mapPlayers(players);
-
-  // If live data is empty (e.g., just after a reset), fall back to the last cached snapshot
-  if (playerList.length === 0) {
-    playerList = mapPlayers(playerSnapshotCache);
-  }
-
-  res.json(playerList);
+  res.json(mapPlayers(players));
 };
 
 // Save player data when tab is closed or refreshed
