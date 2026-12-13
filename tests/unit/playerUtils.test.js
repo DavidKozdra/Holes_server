@@ -196,6 +196,7 @@ describe('savePlayerSnapshot / deletePlayerSnapshotByName', () => {
     expect(saved['TestPlayer']).toBeDefined();
     expect(saved['TestPlayer'].name).toBe('TestPlayer');
     expect(saved['TestPlayer'].pos).toEqual({ x: 100, y: 200 });
+    expect(saved['TestPlayer'].race).toBe(0);
   });
 
   it('should return false for a player with no name', () => {

@@ -255,6 +255,82 @@ describe('Connection Handlers — E2E Flows', () => {
     });
   });
 
+  describe('returning character load', () => {
+    const veteran = () => ({
+      name: 'Veteran', race: null, color: 4, pos: { x: 16200, y: -7800 },
+      statBlock: { race: 0, level: 10000, xp: 789, stats: { hp: 1234, mhp: 100110, attack: 50000 } },
+      invBlock: { items: { 'Old Wand': { amount: 3 }, Rock: 50000 },
+        hotbar: ['', '', '', '', '', '', '', '', '', 'Old Wand'], selectedHotBar: 9,
+        movesSlots: [null, 'dash', null, null, null, null, null, null, null, 'meditate'] },
+      maxDirtInv: 1500,
+    });
+
+    it('returns the complete private snapshot in the authenticated join acknowledgement', () => {
+      setSavedPlayers({ Veteran: veteran() });
+      const socket = mockSocket('veteran');
+      const ctx = makeCtx();
+      connectionHandlers.register(socket, ctx);
+      const ack = jest.fn();
+      socket._listeners.new_player({ id: socket.id, name: 'Veteran', race: 2, pos: { x: 200, y: 200 } }, ack);
+      const response = ack.mock.calls[0][0];
+      expect(response.ok).toBe(true);
+      expect(response.playerSnapshot).toMatchObject({
+        hasOldItems: true, race: 0, color: 4, pos: { x: 16200, y: -7800 }, maxDirtInv: 1500,
+        statBlock: { race: 0, level: 10000, xp: 789, xpNeeded: 200060002,
+          stats: { hp: 1234, mhp: 100110, attack: 50000, mmp: 10099 } },
+        invBlock: { selectedHotBar: 9, items: { 'Old Wand': { amount: 3 }, Rock: 50000 } },
+      });
+      expect(response.playerSnapshot.movesSlots[9]).toBe('meditate');
+      expect(response.playerSnapshot).not.toHaveProperty('passwordHash');
+      expect(socket.broadcast.emit).toHaveBeenCalledWith('NEW_PLAYER', expect.objectContaining({ invBlock: null }));
+      // Live state must not alias the stored character.
+      ctx.players[socket.id].invBlock.items['Old Wand'].amount = 1;
+      expect(getSavedPlayers().Veteran.invBlock.items['Old Wand'].amount).toBe(3);
+    });
+
+    it('legacy inventory requests read live state without rolling it back', () => {
+      setSavedPlayers({ Veteran: veteran() });
+      const socket = mockSocket('veteran');
+      const ctx = makeCtx();
+      connectionHandlers.register(socket, ctx);
+      socket._listeners.new_player({ id: socket.id, name: 'Veteran', race: 2 }, jest.fn());
+      ctx.players[socket.id].pos.x = 17000;
+      ctx.players[socket.id].invBlock.items.Rock = 45000;
+      socket._listeners.request_my_items({ name: 'Veteran' });
+      socket._listeners.request_my_items({ name: 'Veteran' });
+      expect(ctx.players[socket.id].pos.x).toBe(17000);
+      expect(ctx.players[socket.id].invBlock.items.Rock).toBe(45000);
+      const response = ctx.io._emitted.filter(([event]) => event === 'receive_my_items').at(-1)[1];
+      expect(response.pos.x).toBe(17000);
+      expect(response.invBlock.items.Rock).toBe(45000);
+    });
+
+    it('restores stats and named legacy race even when there is no saved inventory', () => {
+      const snap = veteran();
+      delete snap.invBlock;
+      delete snap.statBlock.race;
+      snap.statBlock.stats.name = 'gnome';
+      setSavedPlayers({ Veteran: snap });
+      const socket = mockSocket('veteran');
+      const ctx = makeCtx();
+      connectionHandlers.register(socket, ctx);
+      const ack = jest.fn();
+      socket._listeners.new_player({ id: socket.id, name: 'Veteran', race: 2 }, ack);
+      expect(ack.mock.calls[0][0].playerSnapshot).toMatchObject({
+        hasOldItems: true, race: 0, invBlock: null, statBlock: { level: 10000 },
+      });
+    });
+
+    it('does not disclose saved state before joining', () => {
+      setSavedPlayers({ Veteran: veteran() });
+      const socket = mockSocket();
+      const ctx = makeCtx();
+      connectionHandlers.register(socket, ctx);
+      socket._listeners.request_my_items({ name: 'Veteran' });
+      expect(ctx.io._emitted.some(([event]) => event === 'receive_my_items')).toBe(false);
+    });
+  });
+
   // ── disconnect flow ──
   describe('disconnect', () => {
     it('should remove player from players map and emit goodbye with correct name', () => {

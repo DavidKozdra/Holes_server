@@ -2,7 +2,7 @@ const { hashPassword, verifyPassword } = require('../utils/auth');
 const { MAX_PLAYERS, BAD_WORD_REGEX, SERVER_WELCOME_NEW, SERVER_WELCOME_RETURNING } = require('../utils/gameConfig');
 const { chunkCoordsFromPos, isValidPos, moveSocketToChunkRoom, socketChunkRooms } = require('../utils/chunkRooms');
 const { sanitizePlayerForClient, ensureCompleteStats, snapshotPlayersForBroadcast, savePlayerSnapshot, deletePlayerSnapshotByName, getSavedPlayers, queueWorldSave } = require('../utils/playerUtils');
-const { PERMA_DEATH_ENABLED } = require('../utils/gameConfig');
+const { PERMA_DEATH_ENABLED, BASE_STATS } = require('../utils/gameConfig');
 const { logger } = require('../utils/logger');
 const udp = require('../utils/udpTransport');
 
@@ -16,6 +16,16 @@ function register(socket, ctx) {
   const { io, players, teams, udpReady, countdown, timerEndAt, TIMER_DISABLED } = ctx;
   const broadcast = ctx.broadcast;
   const savedPlayersByName = getSavedPlayers();
+  let isReturningPlayer = false;
+
+  // Private, authenticated load response. Never broadcast inventory or credentials.
+  const playerLoadSnapshot = (player) => ({
+    hasOldItems: isReturningPlayer,
+    name: player.name, race: player.race, color: player.color,
+    pos: player.pos, statBlock: player.statBlock, invBlock: player.invBlock,
+    teamId: player.teamId, maxDirtInv: player.maxDirtInv,
+    movesSlots: player.movesSlots,
+  });
 
   // ── Socket-level rate limiting ──
   const RATE_LIMIT_EXEMPT = new Set([
@@ -139,18 +149,22 @@ function register(socket, ctx) {
 
     if (snap) {
       console.log(`[Spawn] Restoring saved data for "${name}" into server player object`);
-      if (snap.invBlock) {
-        data.invBlock = {
-          items: JSON.parse(JSON.stringify(snap.invBlock.items || {})),
-          hotbar: Array.isArray(snap.invBlock.hotbar) ? snap.invBlock.hotbar.slice() : ["","","","",""],
-          selectedHotBar: typeof snap.invBlock.selectedHotBar === 'number' ? snap.invBlock.selectedHotBar : 0,
-          equiped: snap.invBlock.equiped ? JSON.parse(JSON.stringify(snap.invBlock.equiped)) : { head: "", neck: "", chest: "", legs: "", feet: "" }
-        };
-      }
+      // Race 0 was stored as null by older versions; recover it from the stats.
+      const namedRace = BASE_STATS.findIndex(base => base.name === snap.statBlock?.stats?.name);
+      const savedRace = [snap.race, snap.statBlock?.race, namedRace]
+        .find(race => Number.isInteger(race) && BASE_STATS[race]);
+      data.race = savedRace ?? data.race;
+      data.color = snap.color ?? data.color;
+      data.invBlock = snap.invBlock ? JSON.parse(JSON.stringify(snap.invBlock)) : null;
+      const moves = snap.movesSlots ?? snap.invBlock?.movesSlots;
+      if (Array.isArray(moves)) data.movesSlots = moves.slice(0, 10);
       if (snap.statBlock) {
         data.statBlock = JSON.parse(JSON.stringify(snap.statBlock));
-        if (data.statBlock.stats && typeof data.race === 'number') {
-          data.statBlock.stats = ensureCompleteStats(data.statBlock.stats, data.race);
+        data.statBlock.race = data.race;
+        data.statBlock.stats = ensureCompleteStats(data.statBlock.stats || {}, data.race, data.statBlock.level);
+        if (!Number.isFinite(data.statBlock.xpNeeded) || data.statBlock.xpNeeded <= 0) {
+          const levels = Math.max(0, (data.statBlock.level || 1) - 1);
+          data.statBlock.xpNeeded = 10 + 10 * levels + 2 * levels * levels;
         }
       }
       if (snap.pos && snap.pos.x != null && snap.pos.y != null) {
@@ -181,78 +195,23 @@ function register(socket, ctx) {
     try { logger.info('Player joined', { id: data.id, name: data.name }); } catch {}
 
     const isReturning = !!snap;
+    isReturningPlayer = isReturning;
     io.emit('NEW_CHAT_MESSAGE', {
       message: `${isReturning ? SERVER_WELCOME_RETURNING : SERVER_WELCOME_NEW} ${data.name}`,
       x: 0, y: 0, user: 'SERVER',
     });
 
-    reply({ ok: true, isReturning, hasPassword: !!passwordHashToPersist });
+    reply({ ok: true, isReturning, hasPassword: !!passwordHashToPersist,
+      playerSnapshot: playerLoadSnapshot(data) });
   });
 
   // ── request_my_items ──
-  socket.on('request_my_items', (data) => {
-    const playerName = players[socket.id]?.name || data.name;
-    if (!playerName) return;
-    const snap = savedPlayersByName[playerName];
-    const hasInventory = !!(snap && snap.invBlock);
-
-    console.log(`[Items] Request from "${playerName}"`);
-    console.log(`[Items] Snapshot exists:`, !!snap, 'inv?', hasInventory);
-
-    if (snap && hasInventory) {
-      console.log(`[Items] "${playerName}" is a RETURNING player - restoring old data`);
-      try {
-        if (players[socket.id]) {
-          if (snap.invBlock) {
-            players[socket.id].invBlock = {
-              items: JSON.parse(JSON.stringify(snap.invBlock.items || {})),
-              hotbar: Array.isArray(snap.invBlock.hotbar) ? snap.invBlock.hotbar.slice() : ["","","","",""],
-              selectedHotBar: typeof snap.invBlock.selectedHotBar === 'number' ? snap.invBlock.selectedHotBar : 0,
-              equiped: snap.invBlock.equiped ? JSON.parse(JSON.stringify(snap.invBlock.equiped)) : { head: "", neck: "", chest: "", legs: "", feet: "" }
-            };
-          }
-          if (snap.statBlock) {
-            players[socket.id].statBlock = JSON.parse(JSON.stringify(snap.statBlock));
-            if (players[socket.id].statBlock.stats && typeof players[socket.id].race === 'number') {
-              players[socket.id].statBlock.stats = ensureCompleteStats(players[socket.id].statBlock.stats, players[socket.id].race);
-            }
-          }
-          if (snap.pos && snap.pos.x != null && snap.pos.y != null) {
-            players[socket.id].pos = { x: snap.pos.x, y: snap.pos.y };
-          }
-          if (snap.teamId) {
-            players[socket.id].teamId = snap.teamId;
-            if (teams[snap.teamId] && teams[snap.teamId].color) {
-              players[socket.id].color = teams[snap.teamId].color;
-            }
-          }
-          if (Number.isFinite(snap.maxDirtInv)) {
-            players[socket.id].maxDirtInv = snap.maxDirtInv;
-          }
-        }
-
-        let statBlockToSend = snap.statBlock ? JSON.parse(JSON.stringify(snap.statBlock)) : null;
-        if (statBlockToSend && statBlockToSend.stats && typeof snap.race === 'number') {
-          statBlockToSend.stats = ensureCompleteStats(statBlockToSend.stats, snap.race);
-        }
-        console.log('[SERVER] Sending moves set to client:', Array.isArray(snap.movesSlots) ? snap.movesSlots : null);
-        io.to(socket.id).emit('receive_my_items', {
-          hasOldItems: true,
-          invBlock: snap.invBlock ? JSON.parse(JSON.stringify(snap.invBlock)) : { items: {}, hotbar: ["","","","",""], selectedHotBar: 0, equiped: {}, movesSlots: [] },
-          statBlock: statBlockToSend,
-          pos: snap.pos ? { x: snap.pos.x, y: snap.pos.y } : null,
-          teamId: snap.teamId || null,
-          maxDirtInv: Number.isFinite(snap.maxDirtInv) ? snap.maxDirtInv : 600,
-          movesSlots: Array.isArray(snap.invBlock?.movesSlots) ? snap.invBlock.movesSlots : null,
-        });
-      } catch (e) {
-        console.warn('[Items] Failed to restore items for', playerName, e);
-        io.to(socket.id).emit('receive_my_items', { hasOldItems: false });
-      }
-    } else {
-      console.log(`[Items] "${playerName}" is a NEW player - will receive starter kit`);
-      io.to(socket.id).emit('receive_my_items', { hasOldItems: false });
-    }
+  socket.on('request_my_items', () => {
+    const player = players[socket.id];
+    if (!player) return;
+    // Compatibility with older clients: read the already restored live state.
+    // Replaying a saved snapshot here used to roll back intervening updates.
+    io.to(socket.id).emit('receive_my_items', playerLoadSnapshot(player));
   });
 
   // ── set_password ──

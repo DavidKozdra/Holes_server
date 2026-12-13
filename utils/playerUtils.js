@@ -66,9 +66,13 @@ function sanitizePlayerForClient(player) {
 }
 
 // Ensure stats have all properties from BASE_STATS
-function ensureCompleteStats(stats, race) {
+function ensureCompleteStats(stats, race, level = 1) {
   if (!stats || typeof race !== 'number' || !BASE_STATS[race]) return stats;
   const baseStats = JSON.parse(JSON.stringify(BASE_STATS[race]));
+  const levels = Number.isFinite(level) ? Math.max(0, Math.floor(level) - 1) : 0;
+  for (const [key, amount] of Object.entries(baseStats.growth || {})) {
+    if (typeof baseStats[key] === 'number') baseStats[key] += amount * levels;
+  }
   delete baseStats.growth;
   return Object.assign({}, baseStats, stats);
 }
@@ -125,14 +129,14 @@ function savePlayerSnapshot(player) {
           legs: "",
           feet: "",
         },
-        movesSlots: Array.isArray(player.movesSlots) ? player.movesSlots.slice() : undefined
+        movesSlots: Array.isArray(player.movesSlots) ? player.movesSlots.slice() : player.invBlock.movesSlots
       }
     : null;
 
   savedPlayersByName[player.name] = {
     name: player.name,
     pos: player.pos || { x: 0, y: 0 },
-    race: player.race || null,
+    race: player.race ?? player.statBlock?.race ?? null,
     color: player.color ?? 0,
     maxDirtInv: Number.isFinite(player.maxDirtInv) ? player.maxDirtInv : 600,
     statBlock: player.statBlock ? JSON.parse(JSON.stringify(player.statBlock)) : null,
