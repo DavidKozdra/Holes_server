@@ -35,11 +35,17 @@ function cloneHolding(holding) {
 
 function sanitizePlayerForClient(player) {
   if (!player) return player;
+  const namedRace = BASE_STATS.findIndex(base => base.name === player.statBlock?.stats?.name);
+  const race = [player.race, player.statBlock?.race, namedRace]
+    .find(value => Number.isInteger(value) && BASE_STATS[value]) ?? 0;
+  const stats = player.statBlock?.stats || {};
+  const defaults = player.statBlock ? ensureCompleteStats({}, race, player.statBlock.level) : null;
+  const stat = key => Number.isFinite(stats[key]) ? stats[key] : defaults[key];
   return {
     id: player.id,
     name: player.name,
     pos: player.pos ? { x: player.pos.x, y: player.pos.y } : null,
-    race: player.race ?? null,
+    race,
     color: player.color ?? 0,
     holding: player.holding || { w: false, a: false, s: false, d: false },
     statBlock: player.statBlock
@@ -47,15 +53,13 @@ function sanitizePlayerForClient(player) {
           level: player.statBlock.level,
           xp: player.statBlock.xp,
           xpNeeded: player.statBlock.xpNeeded,
-          stats: player.statBlock.stats
-            ? {
-                hp: player.statBlock.stats.hp,
-                mhp: player.statBlock.stats.mhp,
-                attack: player.statBlock.stats.attack,
-                magic: player.statBlock.stats.magic,
-                magicResistance: player.statBlock.stats.magicResistance,
-              }
-            : null,
+          stats: {
+            hp: stat('hp'),
+            mhp: stat('mhp'),
+            attack: stat('attack'),
+            magic: stat('magic'),
+            magicResistance: stat('magicResistance'),
+          },
         }
       : null,
     invBlock: null,

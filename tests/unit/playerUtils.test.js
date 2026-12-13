@@ -85,6 +85,25 @@ describe('cloneHolding', () => {
 
 // ═══════════════════════════════════════════════════════════
 describe('sanitizePlayerForClient', () => {
+  it('broadcasts usable public stats for legacy snapshots without mutating saved data', () => {
+    const player = mockPlayer({ race: null, statBlock: { race: 1, level: 9, stats: null } });
+    const result = sanitizePlayerForClient(player);
+    expect(result.race).toBe(1);
+    expect(result.statBlock.stats.hp).toBeGreaterThan(0);
+    expect(result.statBlock.stats.magic).toBe(21);
+    expect(result.statBlock.stats).not.toHaveProperty('runningSpeed');
+    expect(player.statBlock.stats).toBeNull();
+    expect(result).not.toHaveProperty('passwordHash');
+  });
+
+  it('retains valid current health while filling missing public stats', () => {
+    const player = mockPlayer({ statBlock: { level: 9, stats: { hp: 37, attack: 88 } } });
+    const result = sanitizePlayerForClient(player);
+    expect(result.statBlock.stats.hp).toBe(37);
+    expect(result.statBlock.stats.attack).toBe(88);
+    expect(Number.isFinite(result.statBlock.stats.mhp)).toBe(true);
+  });
+
   it('should strip sensitive fields (invBlock, passwordHash)', () => {
     const player = mockPlayer();
     const result = sanitizePlayerForClient(player);
